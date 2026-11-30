@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="{{ settings.accent_color }}">
   <title>{{ settings.system_name }} · {{ settings.company_name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/sadyv.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/barcode.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/settings.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/sadyv.css', v='20261130-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/barcode.css', v='20261130-1') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/settings.css', v='20261130-1') }}">
 </head>
 <body data-today="{{ today }}" style="--accent:{{ settings.accent_color }}">
   <main id="sadyv">
@@ -40,6 +40,6 @@
       <div id="windows"></div>
     </section>
   </main>
-  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='20261130-1') }}"></script>
 </body>
 </html>

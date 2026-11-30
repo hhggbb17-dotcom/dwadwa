@@ -116,6 +116,22 @@ def initialize_database() -> None:
               store TEXT NOT NULL, quantity INTEGER NOT NULL, movement TEXT NOT NULL,
               entry_date TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS stock_lots (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, document_id INTEGER,
+              edition_id INTEGER NOT NULL, supplier_id INTEGER,
+              lot_code TEXT NOT NULL, received_quantity INTEGER DEFAULT 0,
+              available_quantity INTEGER DEFAULT 0, received_date TEXT NOT NULL,
+              FOREIGN KEY(document_id) REFERENCES documents(id),
+              FOREIGN KEY(edition_id) REFERENCES editions(id),
+              FOREIGN KEY(supplier_id) REFERENCES suppliers(id)
+            );
+            CREATE TABLE IF NOT EXISTS stock_lot_usage (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL,
+              lot_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
+              restored_quantity INTEGER DEFAULT 0,
+              FOREIGN KEY(item_id) REFERENCES document_items(id),
+              FOREIGN KEY(lot_id) REFERENCES stock_lots(id)
+            );
             CREATE TABLE IF NOT EXISTS priorities (code TEXT PRIMARY KEY, percentage REAL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS customer_groups (
               id INTEGER PRIMARY KEY, name TEXT NOT NULL, accumulated REAL DEFAULT 0, active INTEGER DEFAULT 1
@@ -197,10 +213,11 @@ def initialize_database() -> None:
             "suppliers": {
                 "legal_name": "TEXT DEFAULT ''", "city": "TEXT DEFAULT ''", "state": "TEXT DEFAULT ''",
                 "postal_code": "TEXT DEFAULT ''", "mobile": "TEXT DEFAULT ''", "payment_condition": "TEXT DEFAULT ''",
-                "supplier_return_days": "INTEGER DEFAULT 0", "customer_return_days": "INTEGER DEFAULT 0"
+                "supplier_return_days": "INTEGER DEFAULT 0", "customer_return_days": "INTEGER DEFAULT 0",
+                "discount": "REAL DEFAULT 0"
             },
             "publications": {"supplier_code": "TEXT DEFAULT ''", "supplier_publication_code": "TEXT DEFAULT ''", "top25": "INTEGER DEFAULT 0"},
-            "editions": {"legacy_code": "TEXT DEFAULT ''", "supplier_deadline": "TEXT DEFAULT ''", "customer_discount": "REAL DEFAULT 0"},
+            "editions": {"legacy_code": "TEXT DEFAULT ''", "supplier_deadline": "TEXT DEFAULT ''", "customer_discount": "REAL DEFAULT 0", "supplier_id": "INTEGER"},
             "routes": {"employee_id": "INTEGER", "notes": "TEXT DEFAULT ''"},
             "documents": {"return_category": "TEXT DEFAULT ''"},
             "document_items": {"cancelled_quantity": "INTEGER DEFAULT 0"}
@@ -214,6 +231,8 @@ def initialize_database() -> None:
         db.execute("CREATE INDEX IF NOT EXISTS idx_editions_barcode ON editions(barcode)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_documents_kind_folio ON documents(kind,folio)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_item_cancellations_document ON item_cancellations(document_id,item_id)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_stock_lots_edition ON stock_lots(edition_id,supplier_id)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_stock_lot_usage_item ON stock_lot_usage(item_id,lot_id)")
         already_loaded = db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
         if not already_loaded and JSON_SOURCE.exists():
             source = json.loads(JSON_SOURCE.read_text(encoding="utf-8"))
@@ -363,15 +382,21 @@ def full_backup():
         files.extend([
             ("Clientes.xlsx", ["Clave", "Nombre", "RFC", "Teléfono", "Correo", "Dirección", "Ciudad", "Estado", "Saldo", "Activo"],
              db.execute("SELECT code,name,rfc,phone,email,address,city,state,balance,CASE active WHEN 1 THEN 'Sí' ELSE 'No' END FROM customers ORDER BY name").fetchall()),
-            ("Proveedores.xlsx", ["Clave", "Nombre", "RFC", "Teléfono", "Correo", "Dirección", "Ciudad", "Estado", "Saldo", "Activo"],
-             db.execute("SELECT code,name,rfc,phone,email,address,city,state,balance,CASE active WHEN 1 THEN 'Sí' ELSE 'No' END FROM suppliers ORDER BY name").fetchall()),
+            ("Proveedores.xlsx", ["Clave", "Nombre", "RFC", "Teléfono", "Correo", "Dirección", "Ciudad", "Estado", "Descuento", "Saldo", "Activo"],
+             db.execute("SELECT code,name,rfc,phone,email,address,city,state,discount,balance,CASE active WHEN 1 THEN 'Sí' ELSE 'No' END FROM suppliers ORDER BY name").fetchall()),
             ("Publicaciones.xlsx", ["Clave", "Título", "Clave del proveedor", "Código de barras", "IVA", "Activo"],
              db.execute("""SELECT p.code,p.title,s.code,p.barcode,p.tax,CASE p.active WHEN 1 THEN 'Sí' ELSE 'No' END
                          FROM publications p LEFT JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.title""").fetchall()),
-            ("Ediciones.xlsx", ["Clave de revista", "Clave de edición", "Número", "Nombre", "Código de barras", "Precio", "Bodega", "Devoluciones", "Fecha de entrada", "Fecha límite", "Activo"],
-             db.execute("""SELECT p.code,e.legacy_code,e.number,e.name,e.barcode,e.price,e.stock,e.stock_returns,e.arrival_date,e.return_deadline,
+            ("Ediciones.xlsx", ["Clave de revista", "Clave de edición", "Número", "Nombre", "Clave del proveedor", "Código de barras", "Precio", "Descuento al cliente", "Bodega", "Devoluciones", "Fecha de entrada", "Fecha límite", "Activo"],
+             db.execute("""SELECT p.code,e.legacy_code,e.number,e.name,s.code,e.barcode,e.price,e.customer_discount,e.stock,e.stock_returns,e.arrival_date,e.return_deadline,
                          CASE e.active WHEN 1 THEN 'Sí' ELSE 'No' END FROM editions e JOIN publications p ON p.id=e.publication_id
+                         LEFT JOIN suppliers s ON s.id=COALESCE(e.supplier_id,p.supplier_id)
                          ORDER BY p.title,e.number""").fetchall()),
+            ("Lotes de inventario.xlsx", ["Lote", "Producto", "Revista", "Edición", "Proveedor", "Recibidos", "Disponibles", "Fecha", "Folio de compra"],
+             db.execute("""SELECT l.lot_code,p.code,p.title,e.number,s.name,l.received_quantity,l.available_quantity,
+                         l.received_date,d.folio FROM stock_lots l JOIN editions e ON e.id=l.edition_id
+                         JOIN publications p ON p.id=e.publication_id LEFT JOIN suppliers s ON s.id=l.supplier_id
+                         LEFT JOIN documents d ON d.id=l.document_id ORDER BY l.received_date,l.id""").fetchall()),
             ("Paquetes.xlsx", ["Clave del cliente", "Cliente", "Clave de revista", "Publicación", "Cantidad", "Fecha de reparto"],
              db.execute("""SELECT c.code,c.name,p.code,p.title,k.quantity,k.distribution_date FROM packages k
                          JOIN customers c ON c.id=k.customer_id JOIN publications p ON p.id=k.publication_id
@@ -454,9 +479,9 @@ def migration_layout():
     for row in instructions: info.append(row)
     layouts = {
         "Clientes": ["Clave", "Nombre", "RFC", "Teléfono", "Correo", "Dirección", "Ciudad", "Estado", "Saldo", "Activo"],
-        "Proveedores": ["Clave", "Nombre", "RFC", "Teléfono", "Correo", "Dirección", "Ciudad", "Estado", "Saldo", "Activo"],
+        "Proveedores": ["Clave", "Nombre", "RFC", "Teléfono", "Correo", "Dirección", "Ciudad", "Estado", "Descuento", "Saldo", "Activo"],
         "Publicaciones": ["Clave", "Título", "Clave del proveedor", "Código de barras", "IVA", "Activo"],
-        "Ediciones": ["Clave de revista", "Clave de edición", "Número", "Nombre", "Código de barras", "Precio", "Bodega", "Devoluciones", "Fecha de entrada", "Fecha límite", "Activo"],
+        "Ediciones": ["Clave de revista", "Clave de edición", "Número", "Nombre", "Clave del proveedor", "Código de barras", "Precio", "Descuento al cliente", "Bodega", "Devoluciones", "Fecha de entrada", "Fecha límite", "Activo"],
         "Paquetes": ["Clave del cliente", "Clave de revista", "Cantidad", "Fecha de reparto"],
     }
     for name, headers in layouts.items():
@@ -514,12 +539,12 @@ def import_migration_layout():
             for r in records("Proveedores"):
                 code = str(r.get("Clave") or "").strip(); name = str(r.get("Nombre") or "").strip()
                 if not code or not name: raise ValueError("Cada proveedor necesita Clave y Nombre")
-                db.execute("""INSERT INTO suppliers(code,name,rfc,phone,email,address,city,state,balance,active)
-                    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET name=excluded.name,rfc=excluded.rfc,
+                db.execute("""INSERT INTO suppliers(code,name,rfc,phone,email,address,city,state,discount,balance,active)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET name=excluded.name,rfc=excluded.rfc,
                     phone=excluded.phone,email=excluded.email,address=excluded.address,city=excluded.city,state=excluded.state,
-                    balance=excluded.balance,active=excluded.active""", (code,name,r.get("RFC") or "",r.get("Teléfono") or "",
+                    discount=excluded.discount,balance=excluded.balance,active=excluded.active""", (code,name,r.get("RFC") or "",r.get("Teléfono") or "",
                     r.get("Correo") or "",r.get("Dirección") or "",r.get("Ciudad") or "",r.get("Estado") or "",
-                    number(r.get("Saldo")),yes(r.get("Activo")))); counts["Proveedores"]+=1
+                    number(r.get("Descuento")),number(r.get("Saldo")),yes(r.get("Activo")))); counts["Proveedores"]+=1
             for r in records("Publicaciones"):
                 code=str(r.get("Clave") or "").strip(); title=str(r.get("Título") or "").strip(); supplier_code=str(r.get("Clave del proveedor") or "").strip()
                 supplier=db.execute("SELECT id FROM suppliers WHERE code=?",(supplier_code,)).fetchone()
@@ -531,12 +556,14 @@ def import_migration_layout():
             for r in records("Ediciones"):
                 publication_code=str(r.get("Clave de revista") or "").strip(); legacy_code=str(r.get("Clave de edición") or "").strip()
                 publication=db.execute("SELECT id FROM publications WHERE code=?",(publication_code,)).fetchone()
+                supplier_code=str(r.get("Clave del proveedor") or "").strip()
+                supplier=db.execute("SELECT id FROM suppliers WHERE code=?",(supplier_code,)).fetchone() if supplier_code else None
                 if not publication or not legacy_code: raise ValueError(f"Revise la edición {legacy_code or '(sin clave)'} y su revista")
                 current=db.execute("SELECT id FROM editions WHERE publication_id=? AND legacy_code=?",(publication["id"],legacy_code)).fetchone()
-                values=(str(r.get("Número") or ""),r.get("Nombre") or legacy_code,str(r.get("Código de barras") or ""),number(r.get("Precio")),number(r.get("Bodega")),number(r.get("Devoluciones")),str(r.get("Fecha de entrada") or ""),str(r.get("Fecha límite") or ""),yes(r.get("Activo")))
-                if current: db.execute("UPDATE editions SET number=?,name=?,barcode=?,price=?,stock=?,stock_returns=?,arrival_date=?,return_deadline=?,active=? WHERE id=?",(*values,current["id"]))
-                else: db.execute("""INSERT INTO editions(publication_id,legacy_code,number,name,barcode,price,stock,stock_returns,arrival_date,return_deadline,active)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(publication["id"],legacy_code,*values));counts["Ediciones"]+=1
+                values=(str(r.get("Número") or ""),r.get("Nombre") or legacy_code,supplier["id"] if supplier else None,str(r.get("Código de barras") or ""),number(r.get("Precio")),number(r.get("Descuento al cliente")),number(r.get("Bodega")),number(r.get("Devoluciones")),str(r.get("Fecha de entrada") or ""),str(r.get("Fecha límite") or ""),yes(r.get("Activo")))
+                if current: db.execute("UPDATE editions SET number=?,name=?,supplier_id=?,barcode=?,price=?,customer_discount=?,stock=?,stock_returns=?,arrival_date=?,return_deadline=?,active=? WHERE id=?",(*values,current["id"]))
+                else: db.execute("""INSERT INTO editions(publication_id,legacy_code,number,name,supplier_id,barcode,price,customer_discount,stock,stock_returns,arrival_date,return_deadline,active)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",(publication["id"],legacy_code,*values));counts["Ediciones"]+=1
             for r in records("Paquetes"):
                 customer=db.execute("SELECT id FROM customers WHERE code=?",(str(r.get("Clave del cliente") or "").strip(),)).fetchone()
                 publication=db.execute("SELECT id FROM publications WHERE code=?",(str(r.get("Clave de revista") or "").strip(),)).fetchone()
@@ -553,10 +580,10 @@ def import_migration_layout():
 def list_entity(entity: str):
     config = {
         "customers": ("customers c LEFT JOIN customer_groups g ON g.id=c.group_id LEFT JOIN routes r ON r.id=c.route_id", "c.id, c.code, c.name, c.rfc, c.phone, c.city, c.balance, c.active, c.group_id, g.name category, c.route_id, r.name route", "c.name"),
-        "suppliers": ("suppliers", "id, code, name, rfc, phone, balance, active", "name"),
+        "suppliers": ("suppliers", "id, code, name, rfc, phone, discount, balance, active", "name"),
         "publications": ("publications p LEFT JOIN suppliers s ON s.id=p.supplier_id", "p.id, p.code, p.title, p.barcode, p.tax, p.active, p.supplier_id, s.name supplier", "p.title"),
-        "editions": ("editions e JOIN publications p ON p.id=e.publication_id",
-                     "e.id, p.code publication_code, p.title, e.number, e.name, e.barcode, e.price, e.stock, e.arrival_date", "p.title"),
+        "editions": ("editions e JOIN publications p ON p.id=e.publication_id LEFT JOIN suppliers s ON s.id=COALESCE(e.supplier_id,p.supplier_id)",
+                     "e.id, p.code publication_code, p.title, p.tax, e.number, e.name, e.barcode, e.price, e.customer_discount, e.stock, e.stock_returns, e.reserved, e.arrival_date, COALESCE(e.supplier_id,p.supplier_id) supplier_id, s.name supplier", "p.title"),
         "operations": ("documents", "id, kind, folio, document_date operation_date, party_code, party_name, total", "id DESC"),
         "priorities": ("priorities", "code, percentage", "code"),
         "groups": ("customer_groups", "id, name, accumulated, active", "name"),
@@ -564,8 +591,8 @@ def list_entity(entity: str):
         "employees": ("employees", "id, name, position, area, active", "name"),
         "account_types": ("account_types", "id, name, kind, active", "id"),
         "movement_types": ("movement_types", "id, concept, kind, active", "id"),
-        "packages": ("packages k JOIN customers c ON c.id=k.customer_id JOIN publications p ON p.id=k.publication_id",
-                     "k.id, c.code customer_code, c.name customer, p.code publication_code, p.title, k.quantity, k.distribution_date", "c.name,p.title"),
+        "packages": ("packages k JOIN customers c ON c.id=k.customer_id JOIN publications p ON p.id=k.publication_id LEFT JOIN suppliers s ON s.id=p.supplier_id",
+                     "k.id, c.code customer_code, c.name customer, p.code publication_code, p.title, s.name supplier, k.quantity, k.distribution_date", "c.name,p.title"),
     }
     if entity not in config:
         return jsonify({"error": "Catálogo desconocido"}), 404
@@ -585,22 +612,26 @@ def list_entity(entity: str):
         elif entity == "publications":
             where, params = " WHERE (p.title LIKE ? OR p.code LIKE ? OR p.barcode LIKE ? OR s.name LIKE ?)", [f"%{term}%"] * 4
         elif entity == "editions":
-            where, params = " WHERE (p.title LIKE ? OR p.code LIKE ? OR e.number LIKE ? OR e.barcode LIKE ?)", [f"%{term}%"] * 4
+            where, params = " WHERE (p.title LIKE ? OR p.code LIKE ? OR e.number LIKE ? OR e.name LIKE ? OR e.barcode LIKE ? OR s.name LIKE ?)", [f"%{term}%"] * 6
         elif entity == "routes":
             where, params = " WHERE (r.name LIKE ? OR e.name LIKE ? OR r.notes LIKE ?)", [f"%{term}%"] * 3
         elif entity == "packages":
-            where, params = " WHERE (c.name LIKE ? OR c.code LIKE ? OR p.title LIKE ? OR p.code LIKE ?)", [f"%{term}%"] * 4
+            where, params = " WHERE (c.name LIKE ? OR c.code LIKE ? OR p.title LIKE ? OR p.code LIKE ? OR s.name LIKE ?)", [f"%{term}%"] * 5
         else:
             where, params = f" WHERE {searchable} LIKE ?", [f"%{term}%"]
     supplier = request.args.get("supplier", "").strip()
-    if supplier and entity in {"publications", "editions"}:
-        alias = "p"
-        where += (" AND " if where else " WHERE ") + f"CAST({alias}.supplier_id AS TEXT)=?"
+    if supplier and entity in {"publications", "editions", "packages"}:
+        expression = "COALESCE(e.supplier_id,p.supplier_id)" if entity == "editions" else "p.supplier_id"
+        where += (" AND " if where else " WHERE ") + f"CAST({expression} AS TEXT)=?"
         params.append(supplier)
     category = request.args.get("category", "").strip()
     if category and entity == "customers":
         where += (" AND " if where else " WHERE ") + "CAST(c.group_id AS TEXT)=?"
         params.append(category)
+    quantity_state = request.args.get("quantity_state", "").strip()
+    if entity == "packages" and quantity_state in {"with", "without"}:
+        operator = ">" if quantity_state == "with" else "="
+        where += (" AND " if where else " WHERE ") + f"k.quantity {operator} 0"
     group = " GROUP BY r.id" if entity == "routes" else ""
     with connection() as db:
         rows = db.execute(f"SELECT {fields} FROM {table}{where}{group} ORDER BY {ordering} LIMIT ?", (*params, limit)).fetchall()
@@ -612,7 +643,7 @@ def save_entity(entity: str):
     body = request.get_json(force=True)
     specs = {
         "customers": ("customers", ["code", "name", "rfc", "phone", "email", "address", "city", "credit_limit", "balance", "discount", "priority", "group_id", "legal_name", "postal_code", "state", "fax", "classification", "zone", "payment_condition", "payment_term", "first_payment_day", "second_payment_day", "buyer", "payer", "representative", "return_percentage", "route_id", "distribution_order"], "name"),
-        "suppliers": ("suppliers", ["code", "name", "rfc", "phone", "email", "address", "balance", "legal_name", "city", "state", "postal_code", "mobile", "payment_condition", "supplier_return_days", "customer_return_days"], "name"),
+        "suppliers": ("suppliers", ["code", "name", "rfc", "phone", "email", "address", "discount", "balance", "legal_name", "city", "state", "postal_code", "mobile", "payment_condition", "supplier_return_days", "customer_return_days"], "name"),
         "publications": ("publications", ["code", "title", "supplier_id", "barcode", "tax", "supplier_publication_code", "top25"], "title"),
         "operations": ("operations", ["kind", "folio", "operation_date", "party_code", "party_name", "total", "notes"], "folio"),
         "priorities": ("priorities", ["code", "percentage"], "code"),
@@ -631,6 +662,10 @@ def save_entity(entity: str):
     placeholders = ",".join("?" for _ in fields)
     try:
         with connection() as db:
+            if entity == "suppliers" and not str(body.get("code", "")).strip():
+                numeric_codes = [int(row[0]) for row in db.execute("SELECT code FROM suppliers WHERE code GLOB '[0-9]*'") if str(row[0]).isdigit()]
+                body["code"] = str(max(numeric_codes, default=0) + 1)
+                values[fields.index("code")] = body["code"]
             cursor = db.execute(f"INSERT INTO {table} ({','.join(fields)}) VALUES ({placeholders})", values)
             new_id = cursor.lastrowid
         return jsonify({"ok": True, "id": new_id})
@@ -640,9 +675,9 @@ def save_entity(entity: str):
 
 CRUD_SPECS = {
     "customers": ("customers", "id", ["code", "name", "rfc", "phone", "email", "address", "city", "credit_limit", "balance", "discount", "priority", "group_id", "legal_name", "postal_code", "state", "fax", "classification", "zone", "payment_condition", "payment_term", "first_payment_day", "second_payment_day", "buyer", "payer", "representative", "return_percentage", "route_id", "distribution_order", "active"]),
-    "suppliers": ("suppliers", "id", ["code", "name", "rfc", "phone", "email", "address", "balance", "legal_name", "city", "state", "postal_code", "mobile", "payment_condition", "supplier_return_days", "customer_return_days", "active"]),
+    "suppliers": ("suppliers", "id", ["code", "name", "rfc", "phone", "email", "address", "discount", "balance", "legal_name", "city", "state", "postal_code", "mobile", "payment_condition", "supplier_return_days", "customer_return_days", "active"]),
     "publications": ("publications", "id", ["code", "title", "supplier_id", "barcode", "tax", "supplier_publication_code", "top25", "active"]),
-    "editions": ("editions", "id", ["number", "name", "barcode", "arrival_date", "return_deadline", "price", "stock", "stock_returns", "active", "legacy_code", "supplier_deadline", "customer_discount"]),
+    "editions": ("editions", "id", ["number", "name", "barcode", "arrival_date", "return_deadline", "price", "stock", "stock_returns", "active", "legacy_code", "supplier_deadline", "customer_discount", "supplier_id"]),
     "priorities": ("priorities", "code", ["code", "percentage"]),
     "groups": ("customer_groups", "id", ["name", "accumulated", "active"]),
     "routes": ("routes", "id", ["name", "employee_id", "notes", "active"]),
@@ -776,12 +811,12 @@ def save_edition():
         cursor = db.execute(
             """INSERT INTO editions
             (publication_id,number,name,barcode,arrival_date,return_deadline,price,stock,stock_returns,reserved,
-             active,legacy_code,supplier_deadline,customer_discount)
-            VALUES(?,?,?,?,?,?,?,?,?,0,1,?,?,?)""",
+             active,legacy_code,supplier_deadline,customer_discount,supplier_id)
+            VALUES(?,?,?,?,?,?,?,?,?,0,1,?,?,?,?)""",
             (publication["id"], str(body.get("number", "")), body.get("name", ""), body.get("barcode", ""),
              body.get("arrival_date", ""), body.get("return_deadline", ""), number(body.get("price")),
              number(body.get("stock")), number(body.get("stock_returns")), body.get("legacy_code", ""),
-             body.get("supplier_deadline", ""), number(body.get("customer_discount"))),
+             body.get("supplier_deadline", ""), number(body.get("customer_discount")), clean_reference(body.get("supplier_id"))),
         )
     return jsonify({"ok": True, "id": cursor.lastrowid})
 
@@ -1047,6 +1082,19 @@ def cancel_sale_items(folio: str):
                     (document["id"], item_id, quantity, subtotal, discount, tax, total,
                      reason, date.today().isoformat()),
                 )
+                remaining_to_restore = quantity
+                usages = db.execute("""SELECT id,lot_id,quantity,COALESCE(restored_quantity,0) restored_quantity
+                    FROM stock_lot_usage WHERE item_id=? AND quantity>COALESCE(restored_quantity,0)
+                    ORDER BY id DESC""", (item_id,)).fetchall()
+                for usage in usages:
+                    restored = min(remaining_to_restore, int(usage["quantity"])-int(usage["restored_quantity"]))
+                    if restored <= 0:
+                        continue
+                    db.execute("UPDATE stock_lot_usage SET restored_quantity=restored_quantity+? WHERE id=?", (restored, usage["id"]))
+                    db.execute("UPDATE stock_lots SET available_quantity=available_quantity+? WHERE id=?", (restored, usage["lot_id"]))
+                    remaining_to_restore -= restored
+                    if remaining_to_restore == 0:
+                        break
                 db.execute("UPDATE editions SET stock=stock+? WHERE id=?", (quantity, item["edition_id"]))
                 db.execute(
                     """INSERT INTO stock_ledger
@@ -1102,7 +1150,7 @@ def edition_lookup():
     with connection() as db:
         row = db.execute(
             """SELECT e.id, p.code publication_code, p.title, e.number, e.name, e.price,
-                      e.stock, e.stock_returns, p.tax
+                      e.customer_discount,e.stock, e.stock_returns, p.tax
                FROM editions e JOIN publications p ON p.id=e.publication_id
                WHERE p.code=? AND (e.number=? OR e.name=? OR e.id=?)
                ORDER BY e.id DESC LIMIT 1""",
@@ -1113,6 +1161,74 @@ def edition_lookup():
     return jsonify(dict(row))
 
 
+@app.get("/api/pre-return")
+def supplier_pre_return():
+    """Existencias del proveedor para cotejar sistema contra conteo físico."""
+    supplier = request.args.get("supplier", "").strip()
+    term = request.args.get("q", "").strip()
+    if not supplier:
+        return jsonify({"error": "Selecciona un proveedor"}), 400
+    pattern = f"%{term}%"
+    with connection() as db:
+        rows = db.execute("""SELECT p.code Producto,p.title Revista,e.number Edicion,
+            e.name Descripcion,e.stock Bodega,e.stock_returns Devoluciones,
+            e.stock+e.stock_returns Total,COALESCE(s.name,'') Proveedor
+            FROM editions e JOIN publications p ON p.id=e.publication_id
+            LEFT JOIN suppliers s ON s.id=COALESCE(e.supplier_id,p.supplier_id)
+            WHERE CAST(COALESCE(e.supplier_id,p.supplier_id) AS TEXT)=?
+              AND (p.code LIKE ? OR p.title LIKE ? OR e.number LIKE ? OR e.name LIKE ?)
+              AND e.active=1 ORDER BY p.title,e.number""",
+            (supplier, pattern, pattern, pattern, pattern)).fetchall()
+    result = [dict(row) for row in rows]
+    return jsonify({"columns": ["Producto", "Revista", "Edicion", "Descripcion", "Bodega", "Devoluciones", "Total", "Proveedor"],
+                    "rows": result, "count": len(result),
+                    "totals": {"Bodega": sum(number(x["Bodega"]) for x in result),
+                               "Devoluciones": sum(number(x["Devoluciones"]) for x in result),
+                               "Total": sum(number(x["Total"]) for x in result)}})
+
+
+@app.get("/api/orders/<int:order_id>/detail")
+def order_detail(order_id: int):
+    statuses = {1: "Pendiente", 2: "Cancelado", 4: "Preparado para reparto", 6: "Facturado o entregado"}
+    with connection() as db:
+        order = db.execute("""SELECT o.id,o.order_date,o.purchase_id,o.status,c.code customer_code,c.name customer
+            FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.id=?""", (order_id,)).fetchone()
+        items = db.execute("""SELECT p.code product_code,p.title,e.number edition,i.quantity
+            FROM order_items i JOIN publications p ON p.id=i.publication_id
+            JOIN editions e ON e.id=i.edition_id WHERE i.order_id=? ORDER BY p.title,e.number""", (order_id,)).fetchall() if order else []
+    if not order and LEGACY_DB_PATH.exists():
+        with legacy_connection() as old:
+            order = old.execute("""SELECT P.FOLIPEDI id,substr(P.FECHPEDI,1,10) order_date,
+                P.FOLICOMPPEDI purchase_id,P.STATPEDI status,P.CLAVCLIEPEDI customer_code,C.NOMBCLIE customer
+                FROM PEDIDOS P JOIN CLIENTES C ON C.CLAVCLIE=P.CLAVCLIEPEDI WHERE P.FOLIPEDI=?""", (order_id,)).fetchone()
+            items = old.execute("""SELECT D.CLAVREVIDETAPEDI product_code,R.TITUREVI title,
+                D.CLAVEDICDETAPEDI edition,D.CANTDETAPEDI quantity FROM DETAPEDI D
+                LEFT JOIN REVISTAS R ON R.CLAVREVI=D.CLAVREVIDETAPEDI WHERE D.FOLIDETAPEDI=?""", (order_id,)).fetchall() if order else []
+    if not order:
+        return jsonify({"error": "El pedido no existe"}), 404
+    header = dict(order)
+    header["status_name"] = statuses.get(int(header["status"] or 0), f"Estado {header['status']}")
+    return jsonify({"order": header, "items": [dict(item) for item in items]})
+
+
+@app.get("/api/sales-for-cancellation")
+def sales_for_cancellation():
+    start = request.args.get("start", "1900-01-01")
+    end = request.args.get("end", "2999-12-31")
+    term = request.args.get("q", "").strip()
+    pattern = f"%{term}%"
+    with connection() as db:
+        rows = db.execute("""SELECT d.folio,d.document_date,d.party_code,d.party_name,d.sale_type,d.total,d.status,
+            SUM(i.quantity) sold_quantity,SUM(COALESCE(i.cancelled_quantity,0)) cancelled_quantity,
+            SUM(i.quantity-COALESCE(i.cancelled_quantity,0)) available_quantity
+            FROM documents d JOIN document_items i ON i.document_id=d.id
+            WHERE d.kind='VENTA' AND d.document_date BETWEEN ? AND ?
+              AND (d.folio LIKE ? OR d.party_code LIKE ? OR d.party_name LIKE ?)
+            GROUP BY d.id ORDER BY d.document_date DESC,d.id DESC LIMIT 1000""",
+            (start, end, pattern, pattern, pattern)).fetchall()
+    return jsonify([dict(row) for row in rows])
+
+
 @app.get("/api/barcode-lookup")
 def barcode_lookup():
     barcode = request.args.get("barcode", "").strip()
@@ -1121,7 +1237,7 @@ def barcode_lookup():
     with connection() as db:
         row = db.execute(
             """SELECT e.id, p.code publication_code, p.title, e.number, e.name, e.barcode,
-                      e.price, e.stock, e.stock_returns, e.reserved, p.tax
+                      e.price, e.customer_discount,e.stock, e.stock_returns, e.reserved, p.tax
                FROM editions e JOIN publications p ON p.id=e.publication_id
                WHERE e.active=1 AND p.active=1 AND e.barcode=?
                ORDER BY e.arrival_date DESC, e.id DESC LIMIT 1""", (barcode,)
@@ -1129,7 +1245,7 @@ def barcode_lookup():
         if not row:
             row = db.execute(
                 """SELECT e.id, p.code publication_code, p.title, e.number, e.name, p.barcode barcode,
-                          e.price, e.stock, e.stock_returns, e.reserved, p.tax
+                          e.price, e.customer_discount,e.stock, e.stock_returns, e.reserved, p.tax
                    FROM publications p JOIN editions e ON e.publication_id=p.id
                    WHERE p.barcode=? AND p.active=1 AND e.active=1
                    ORDER BY e.arrival_date DESC,e.id DESC LIMIT 1""", (barcode,)
@@ -1145,7 +1261,7 @@ def party_lookup():
     code = request.args.get("code", "").strip()
     table = "suppliers" if kind == "supplier" else "customers"
     with connection() as db:
-        row = db.execute(f"SELECT code,name,balance,active FROM {table} WHERE code=?", (code,)).fetchone()
+        row = db.execute(f"SELECT id,code,name,balance,discount,active FROM {table} WHERE code=?", (code,)).fetchone()
     if not row or not row["active"]:
         return jsonify({"error": "No existe una cuenta activa con esa clave"}), 404
     return jsonify(dict(row))
@@ -1182,17 +1298,22 @@ def save_product():
     title = str(body.get("title", "")).strip()
     barcode = str(body.get("barcode", "")).strip()
     edition_number = str(body.get("edition_number", "")).strip()
-    if not code or not title or not barcode or not edition_number:
-        return jsonify({"error": "Clave, nombre, código de barras y edición son obligatorios"}), 400
+    existing_edition_id = int(number(body.get("existing_edition_id")))
+    supplier_id = clean_reference(body.get("supplier_id"))
+    if not code or not title or not edition_number:
+        return jsonify({"error": "Clave, nombre y edición son obligatorios"}), 400
+    if not barcode and not existing_edition_id:
+        return jsonify({"error": "El código de barras es obligatorio para una edición nueva"}), 400
     try:
         with connection() as db:
-            duplicate = db.execute(
-                """SELECT p.title FROM editions e JOIN publications p ON p.id=e.publication_id
-                   WHERE e.barcode=? UNION ALL SELECT title FROM publications WHERE barcode=? LIMIT 1""",
-                (barcode, barcode),
-            ).fetchone()
-            if duplicate:
-                raise ValueError(f"El código de barras ya pertenece a {duplicate['title']}")
+            if barcode:
+                duplicate = db.execute(
+                    """SELECT p.title FROM editions e JOIN publications p ON p.id=e.publication_id
+                       WHERE e.barcode=? AND e.id<>? LIMIT 1""",
+                    (barcode, existing_edition_id),
+                ).fetchone()
+                if duplicate:
+                    raise ValueError(f"El código de barras ya pertenece a {duplicate['title']}")
             publication = db.execute("SELECT id,title FROM publications WHERE code=?", (code,)).fetchone()
             if publication:
                 if publication["title"].strip().upper() != title.upper():
@@ -1200,20 +1321,34 @@ def save_product():
                 publication_id = publication["id"]
             else:
                 publication_id = db.execute(
-                    "INSERT INTO publications(code,title,barcode,tax,active) VALUES(?,?,?,?,1)",
-                    (code, title, barcode, number(body.get("tax"))),
+                    "INSERT INTO publications(code,title,supplier_id,barcode,tax,active) VALUES(?,?,?,?,?,1)",
+                    (code, title, supplier_id, barcode, number(body.get("tax"))),
                 ).lastrowid
-            edition_id = db.execute(
-                """INSERT INTO editions(publication_id,legacy_code,number,name,barcode,arrival_date,return_deadline,
-                   price,stock,stock_returns,reserved,active) VALUES(?,?,?,?,?,?,?,?,?,0,0,1)""",
-                (publication_id, edition_number, edition_number, str(body.get("edition_name", "")).strip(), barcode,
-                 str(body.get("arrival_date", date.today().isoformat())), str(body.get("return_deadline", "")),
-                 number(body.get("price")), number(body.get("initial_stock"))),
-            ).lastrowid
             initial_stock = int(number(body.get("initial_stock")))
+            if existing_edition_id:
+                existing = db.execute("SELECT id,publication_id,barcode FROM editions WHERE id=?", (existing_edition_id,)).fetchone()
+                if not existing or existing["publication_id"] != publication_id:
+                    raise ValueError("La edición seleccionada no pertenece al producto")
+                edition_id = existing_edition_id
+                db.execute("""UPDATE editions SET stock=stock+?,price=?,customer_discount=?,
+                    supplier_id=COALESCE(?,supplier_id),active=1 WHERE id=?""",
+                    (initial_stock, number(body.get("price")), number(body.get("customer_discount")), supplier_id, edition_id))
+            else:
+                edition_id = db.execute(
+                    """INSERT INTO editions(publication_id,legacy_code,number,name,barcode,arrival_date,return_deadline,
+                       price,stock,stock_returns,reserved,active,customer_discount,supplier_id)
+                       VALUES(?,?,?,?,?,?,?,?,?,0,0,1,?,?)""",
+                    (publication_id, edition_number, edition_number, str(body.get("edition_name", "")).strip(), barcode,
+                     str(body.get("arrival_date", date.today().isoformat())), str(body.get("return_deadline", "")),
+                     number(body.get("price")), initial_stock, number(body.get("customer_discount")), supplier_id),
+                ).lastrowid
             if initial_stock:
                 db.execute("INSERT INTO stock_ledger(document_id,edition_id,store,quantity,movement,entry_date) VALUES(0,?,?,?,?,?)",
                            (edition_id, "BODEGA", initial_stock, "EXISTENCIA INICIAL", date.today().isoformat()))
+                lot_code = str(body.get("lot_code") or f"ALTA-{date.today().isoformat()}-{edition_id}").strip()
+                db.execute("""INSERT INTO stock_lots(document_id,edition_id,supplier_id,lot_code,
+                    received_quantity,available_quantity,received_date) VALUES(NULL,?,?,?,?,?,?)""",
+                    (edition_id, supplier_id, lot_code, initial_stock, initial_stock, date.today().isoformat()))
         return jsonify({"ok": True, "publication_id": publication_id, "edition_id": edition_id})
     except (ValueError, sqlite3.IntegrityError) as exc:
         return jsonify({"error": str(exc)}), 409
@@ -1278,7 +1413,7 @@ def save_document():
                 discount_total += base - discounted
                 tax_total += tax_amount
                 total += amount
-                normalized.append((edition, quantity, price, discount, tax_rate, amount))
+                normalized.append((edition, quantity, price, discount, tax_rate, amount, str(item.get("lot_code") or "").strip()))
 
             folio = next_folio(db, kind)
             cursor = db.execute(
@@ -1293,14 +1428,14 @@ def save_document():
             )
             document_id = cursor.lastrowid
 
-            for edition, quantity, price, discount, tax_rate, amount in normalized:
-                db.execute(
+            for edition, quantity, price, discount, tax_rate, amount, requested_lot in normalized:
+                item_id = db.execute(
                     """INSERT INTO document_items
                     (document_id,edition_id,publication_code,edition_number,title,quantity,price,discount,tax,amount)
                     VALUES (?,?,?,?,?,?,?,?,?,?)""",
                     (document_id, edition["id"], edition["code"], edition["number"], edition["title"],
                      quantity, price, discount, tax_rate, amount),
-                )
+                ).lastrowid
                 movements = []
                 if kind == "COMPRA":
                     movements = [("BODEGA", quantity, "COMPRA")]
@@ -1333,6 +1468,28 @@ def save_document():
                         "INSERT INTO stock_ledger(document_id,edition_id,store,quantity,movement,entry_date) VALUES(?,?,?,?,?,?)",
                         (document_id, edition["id"], store, movement_quantity, movement, body.get("operation_date", date.today().isoformat())),
                     )
+                if kind == "COMPRA":
+                    supplier = db.execute("SELECT id FROM suppliers WHERE code=?", (party_code,)).fetchone()
+                    lot_code = requested_lot or f"{folio}-{edition['id']}"
+                    db.execute("""INSERT INTO stock_lots(document_id,edition_id,supplier_id,lot_code,
+                        received_quantity,available_quantity,received_date) VALUES(?,?,?,?,?,?,?)""",
+                        (document_id, edition["id"], supplier["id"] if supplier else None, lot_code,
+                         quantity, quantity, body.get("operation_date", date.today().isoformat())))
+                    db.execute("UPDATE editions SET supplier_id=COALESCE(supplier_id,?) WHERE id=?",
+                               (supplier["id"] if supplier else None, edition["id"]))
+                elif kind == "VENTA":
+                    remaining_to_assign = quantity
+                    lots = db.execute("""SELECT id,available_quantity FROM stock_lots
+                        WHERE edition_id=? AND available_quantity>0 ORDER BY received_date,id""", (edition["id"],)).fetchall()
+                    for lot in lots:
+                        used = min(remaining_to_assign, int(lot["available_quantity"] or 0))
+                        if used <= 0:
+                            continue
+                        db.execute("UPDATE stock_lots SET available_quantity=available_quantity-? WHERE id=?", (used, lot["id"]))
+                        db.execute("INSERT INTO stock_lot_usage(item_id,lot_id,quantity) VALUES(?,?,?)", (item_id, lot["id"], used))
+                        remaining_to_assign -= used
+                        if remaining_to_assign == 0:
+                            break
 
             if kind == "VENTA" and str(body.get("sale_type", "CONTADO")).upper() == "CREDITO":
                 customer = db.execute("SELECT id FROM customers WHERE code=?", (str(body.get("party_code", "")),)).fetchone()
@@ -1494,16 +1651,17 @@ def report(slug: str):
     code = request.args.get("code", "").strip()
     limit = min(max(int(request.args.get("limit", 1000)), 1), 10000)
     if slug == "inventory":
+        pattern = f"%{code}%"
         with connection() as db:
             result = [dict(row) for row in db.execute("""SELECT p.code Revista,p.title Titulo,
                 COALESCE(s.name,'Sin proveedor') Proveedor,e.number Edicion,e.name Nombre,e.price Precio,
                 e.stock Bodega,e.stock_returns Devoluciones,(e.stock+e.stock_returns) Total
                 FROM editions e JOIN publications p ON p.id=e.publication_id
-                LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE e.active=1 AND p.active=1
-                ORDER BY p.title,e.arrival_date DESC,e.id DESC LIMIT ?""", (limit,)).fetchall()]
-        if code:
-            needle = code.casefold()
-            result = [row for row in result if any(needle in str(value or "").casefold() for value in row.values())]
+                LEFT JOIN suppliers s ON s.id=COALESCE(e.supplier_id,p.supplier_id)
+                WHERE e.active=1 AND p.active=1
+                  AND (?='' OR p.code LIKE ? OR p.title LIKE ? OR s.name LIKE ? OR e.number LIKE ? OR e.name LIKE ?)
+                ORDER BY p.title,e.arrival_date DESC,e.id DESC LIMIT ?""",
+                (code, pattern, pattern, pattern, pattern, pattern, limit)).fetchall()]
         columns = ["Revista", "Titulo", "Proveedor", "Edicion", "Nombre", "Precio", "Bodega", "Devoluciones", "Total"]
         totals = {name: round(sum(number(row.get(name)) for row in result), 2) for name in ["Bodega", "Devoluciones", "Total"]}
         return jsonify({"columns": columns, "rows": result, "totals": totals, "count": len(result)})
@@ -1581,6 +1739,23 @@ def report(slug: str):
     group = specification[3] if len(specification) > 3 else ""
     uses_dates = specification[4] if len(specification) > 4 else True
     params = [start, end] if uses_dates else []
+    search_expressions = {
+        "purchases": "(CAST(F.FOLIINTEFACTCOMP AS TEXT) LIKE ? OR CAST(F.FOLIFACTCOMP AS TEXT) LIKE ? OR F.CLAVPROVFACTCOMP LIKE ? OR P.NOMBPROV LIKE ?)",
+        "sales": "(CAST(F.FOLIFACTVENT AS TEXT) LIKE ? OR F.CLAVCLIEFACTVENT LIKE ? OR C.NOMBCLIE LIKE ?)",
+        "customer-returns": "(CAST(D.FOLIDEVOCLIE AS TEXT) LIKE ? OR D.CLAVCLIEDEVOCLIE LIKE ? OR C.NOMBCLIE LIKE ?)",
+        "supplier-returns": "(CAST(D.FOLIDEVOPROV AS TEXT) LIKE ? OR CAST(D.FOLICOMPDEVOPROV AS TEXT) LIKE ? OR D.CLAVPROVDEVOPROV LIKE ? OR P.NOMBPROV LIKE ?)",
+        "receivables": "(CAST(X.NOCUENCOBR AS TEXT) LIKE ? OR X.CLAVCLIECUENCOBR LIKE ? OR C.NOMBCLIE LIKE ? OR X.DOCUCUENCOBR LIKE ? OR X.REFECUENCOBR LIKE ?)",
+        "payables": "(CAST(X.FOLICUENPORPAGA AS TEXT) LIKE ? OR X.CLAVPROVCUENPORPAGA LIKE ? OR P.NOMBPROV LIKE ? OR X.NUMEDOCUCUENPORPAGA LIKE ? OR T.NOMBCUEN LIKE ?)",
+        "cash": "(CAST(R.NOPARTCAJAREGI AS TEXT) LIKE ? OR R.CLAVCLIECAJAREGI LIKE ? OR C.NOMBCLIE LIKE ? OR R.OBSEVALECAJAREGI LIKE ?)",
+        "orders": "(CAST(P.FOLIPEDI AS TEXT) LIKE ? OR P.CLAVCLIEPEDI LIKE ? OR C.NOMBCLIE LIKE ? OR CAST(P.FOLICOMPPEDI AS TEXT) LIKE ?)",
+        "distribution": "(P.CLAVCLIEPAQU LIKE ? OR C.NOMBCLIE LIKE ? OR C.RUTACLIE LIKE ? OR P.CLAVREVIPAQU LIKE ? OR R.TITUREVI LIKE ?)",
+        "inventory": "(X.CLAVREVIEXIS LIKE ? OR R.TITUREVI LIKE ? OR P.NOMBPROV LIKE ? OR X.CLAVEDICEXIS LIKE ? OR CAST(X.NUMEEDICEXIS AS TEXT) LIKE ?)",
+        "transfers": "(CAST(A.FOLIAJUS AS TEXT) LIKE ? OR A.ORIGAJUS LIKE ? OR A.DESTAJUS LIKE ? OR A.OBSERVACION LIKE ?)",
+    }
+    if code:
+        expression = search_expressions[slug]
+        sql += f" AND {expression}"
+        params.extend([f"%{code}%"] * expression.count("?"))
     sql += group + f" ORDER BY {ordering} LIMIT ?"
     params.append(limit)
     current_columns = {
