@@ -23,6 +23,7 @@ DB_PATH = DATA_DIR / "sadyv.db"
 JSON_SOURCE = DATA_DIR / "store.json"
 LEGACY_DB_PATH = DATA_DIR / "legacy.db"
 COMPANY_IMAGE_PATH = DATA_DIR / "company_image"
+LEGACY_REQUIRED_TABLES = {"FACTVENT", "CUENXCOBR", "CAJAREGI"}
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
@@ -45,12 +46,43 @@ def connection() -> Iterator[sqlite3.Connection]:
 
 @contextmanager
 def legacy_connection() -> Iterator[sqlite3.Connection]:
-    db = sqlite3.connect(LEGACY_DB_PATH)
+    path = find_legacy_database()
+    if path is None:
+        raise FileNotFoundError("No se encontró el historial del sistema anterior")
+    db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     try:
         yield db
     finally:
         db.close()
+
+
+def find_legacy_database() -> Path | None:
+    """Encuentra el historial aunque se haya subido en una carpeta común del proyecto."""
+    default_path = BASE_DIR / "data" / "legacy.db"
+    candidates = (LEGACY_DB_PATH,) if LEGACY_DB_PATH != default_path else (
+        LEGACY_DB_PATH, DATA_DIR / "historial.db", BASE_DIR / "legacy.db", BASE_DIR / "historial.db",
+        BASE_DIR.parent / "legacy.db", BASE_DIR.parent / "historial.db",
+        BASE_DIR.parent.parent / "legacy.db", DB_PATH,
+    )
+    visited: set[Path] = set()
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+            if resolved in visited or not resolved.is_file():
+                continue
+            visited.add(resolved)
+            with sqlite3.connect(resolved) as database:
+                placeholders = ",".join("?" for _ in LEGACY_REQUIRED_TABLES)
+                rows = database.execute(
+                    f"SELECT name FROM sqlite_master WHERE type='table' AND name IN ({placeholders})",
+                    tuple(LEGACY_REQUIRED_TABLES),
+                ).fetchall()
+            if {row[0] for row in rows} == LEGACY_REQUIRED_TABLES:
+                return resolved
+        except (OSError, sqlite3.Error):
+            continue
+    return None
 
 
 def initialize_database() -> None:
@@ -296,7 +328,7 @@ def service_status():
         return jsonify({
             "estado": "disponible",
             "base_de_datos": "lista",
-            "historial_original": LEGACY_DB_PATH.exists(),
+            "historial_original": find_legacy_database() is not None,
         })
     except sqlite3.Error:
         return jsonify({"estado": "no disponible", "base_de_datos": "sin acceso"}), 503
@@ -428,7 +460,7 @@ def full_backup():
                          FROM routes r LEFT JOIN employees e ON e.id=r.employee_id LEFT JOIN customers c ON c.route_id=r.id
                          LEFT JOIN customer_groups g ON g.id=c.group_id ORDER BY r.name,c.distribution_order,c.name""").fetchall()),
         ])
-    if LEGACY_DB_PATH.exists():
+    if find_legacy_database() is not None:
         with legacy_connection() as old:
             legacy_exports = [
                 ("Compras.xlsx", ["Folio", "Factura", "Fecha", "Clave del proveedor", "Proveedor", "Revista", "Edición", "Cantidad", "Precio", "Importe", "Estado"],
@@ -919,7 +951,7 @@ def cancel_legacy_document():
     allowed = {"PURCHASE", "SALE", "CUSTOMER_RETURN", "SUPPLIER_RETURN"}
     if category not in allowed or not folio:
         return jsonify({"error": "Tipo de documento o folio inválido"}), 400
-    if not LEGACY_DB_PATH.exists():
+    if find_legacy_database() is None:
         return jsonify({"error": "No se encontró el historial migrado"}), 404
     try:
         with legacy_connection() as old, connection() as db:
@@ -1196,7 +1228,7 @@ def order_detail(order_id: int):
         items = db.execute("""SELECT p.code product_code,p.title,e.number edition,i.quantity
             FROM order_items i JOIN publications p ON p.id=i.publication_id
             JOIN editions e ON e.id=i.edition_id WHERE i.order_id=? ORDER BY p.title,e.number""", (order_id,)).fetchall() if order else []
-    if not order and LEGACY_DB_PATH.exists():
+    if not order and find_legacy_database() is not None:
         with legacy_connection() as old:
             order = old.execute("""SELECT P.FOLIPEDI id,substr(P.FECHPEDI,1,10) order_date,
                 P.FOLICOMPPEDI purchase_id,P.STATPEDI status,P.CLAVCLIEPEDI customer_code,C.NOMBCLIE customer
@@ -1548,7 +1580,7 @@ def returns_report():
     sql += " ORDER BY d.document_date DESC,d.id DESC"
     with connection() as db:
         rows = [dict(row) for row in db.execute(sql, params).fetchall()]
-    if LEGACY_DB_PATH.exists():
+    if find_legacy_database() is not None:
         if return_type == "supplier":
             legacy_sql = """SELECT D.FOLIDEVOPROV Folio,substr(D.FECHDEVOPROV,1,10) Fecha,
                 D.CLAVPROVDEVOPROV Clave,P.NOMBPROV Nombre,'HISTÓRICA' Categoria,'' Notas,
@@ -1580,7 +1612,8 @@ def returns_report():
     if category:
         rows = [row for row in rows if str(row.get("Categoria", "")).upper() == category.upper()]
     rows.sort(key=lambda row: (str(row.get("Fecha", "")), str(row.get("Folio", ""))), reverse=True)
-    return jsonify({"rows": rows, "count": len(rows), "total": round(sum(number(row["Importe"]) for row in rows), 2)})
+    return jsonify({"rows": rows, "count": len(rows), "total": round(sum(number(row["Importe"]) for row in rows), 2),
+                    "historial_disponible": find_legacy_database() is not None})
 
 
 @app.get("/print/documents/<int:document_id>")
@@ -1772,7 +1805,7 @@ def report(slug: str):
     }
     result = []
     columns = current_columns[slug]
-    if LEGACY_DB_PATH.exists():
+    if find_legacy_database() is not None:
         with legacy_connection() as db:
             cursor = db.execute(sql, params)
             result = [dict(row) for row in cursor.fetchall()]
@@ -1848,7 +1881,8 @@ def report(slug: str):
     result = result[:limit]
     numeric_columns = {"Exento", "Gravado", "IVA", "Total", "Cargo", "Abono", "Saldo", "Importe", "Precio", "Cobrado", "Efectivo", "Cambio", "Retiro"}
     totals = {column: round(sum(number(row.get(column)) for row in result), 2) for column in columns if column in numeric_columns}
-    return jsonify({"columns": columns, "rows": result, "totals": totals, "count": len(result)})
+    return jsonify({"columns": columns, "rows": result, "totals": totals, "count": len(result),
+                    "historial_disponible": find_legacy_database() is not None})
 
 
 if __name__ == "__main__":

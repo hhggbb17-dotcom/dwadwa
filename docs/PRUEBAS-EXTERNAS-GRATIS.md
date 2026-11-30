@@ -115,4 +115,12 @@ Cada evaluador debe registrar los siguientes resultados:
 5. captura del error, si existe;
 6. folio, cliente, producto o registro de prueba relacionado.
 
+## Cuando los reportes aparecen sin movimientos
+
+La base `sadyv.db` conserva los catálogos, el inventario y las operaciones creadas en la aplicación nueva. Las ventas, compras, estados de cuenta, caja y devoluciones del programa anterior se consultan desde `legacy.db`.
+
+Si se autorizó expresamente usar una copia del historial en un servidor privado de pruebas, el archivo debe llamarse `legacy.db`. La aplicación lo detecta dentro de `PublicacionesEspindola/data`, junto a `app.py` o en la raíz del repositorio. Después de colocarlo se debe pulsar **Reload** en PythonAnywhere y comprobar `/api/estado`; `historial_original` debe mostrar `true`.
+
+No se debe colocar una base con información real en un servidor público sin inicio de sesión. Para una demostración pública, los evaluadores deben registrar movimientos de prueba desde la propia aplicación.
+
 La versión pública sirve para pruebas funcionales con datos desechables. No debe utilizarse como sistema productivo mientras siga sin inicio de sesión, aislamiento por empresa, copias automáticas y las 188 ventanas terminadas.
