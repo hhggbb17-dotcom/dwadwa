@@ -1,5 +1,7 @@
 # Gestión de Publicaciones
 
+La descripción completa de arquitectura, módulos, base de datos, rutas web, instalación, pruebas, seguridad y diagnóstico está en [DOCUMENTACION-TECNICA-COMPLETA.txt](DOCUMENTACION-TECNICA-COMPLETA.txt).
+
 Sistema web local para administrar compras, distribución, inventario, ventas, devoluciones, cartera y caja de una distribuidora de publicaciones. Conserva la lógica recuperada de SADYV, con una interfaz moderna que puede configurarse para cualquier empresa y abre directamente, sin inicio de sesión.
 
 ## Uso en Windows 11

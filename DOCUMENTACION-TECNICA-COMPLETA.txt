@@ -1,0 +1,1017 @@
+DOCUMENTACION TECNICA COMPLETA
+SISTEMA DE GESTION DE PUBLICACIONES Y DISTRIBUCION
+Proyecto: Publicaciones Espindola / Mi Distribuidora
+Fecha de esta documentacion: 11 de diciembre de 2026
+Repositorio: https://github.com/hhggbb17-dotcom/dwadwa
+Rama de trabajo: main
+
+===============================================================================
+1. OBJETIVO DEL SISTEMA
+===============================================================================
+
+El sistema administra la operacion de una empresa distribuidora de revistas,
+periodicos u otras publicaciones. Sustituye al programa de escritorio SADYV por
+una aplicacion web que puede ejecutarse en Windows 10/11 sin depender del
+programa anterior ni de una conexion permanente a Internet.
+
+La aplicacion permite administrar:
+
+- clientes, categorias, prioridades y rutas de reparto;
+- proveedores y sus condiciones comerciales;
+- publicaciones, ediciones, codigos de barras y existencias;
+- compras, ventas, devoluciones y traspasos de inventario;
+- paquetes de reparto y pedidos;
+- cuentas por cobrar, cuentas por pagar y movimientos de caja;
+- cancelaciones completas de documentos historicos;
+- cancelaciones parciales por producto en ventas nuevas;
+- reportes, tickets e impresion de rutas;
+- respaldos por modulo en Excel;
+- importacion de catalogos desde un formato de Excel;
+- consulta del historial migrado del sistema SADYV.
+
+El sistema abre directamente sin pantalla de inicio de sesion. Esta decision
+forma parte del alcance solicitado, pero tiene consecuencias de seguridad que
+se explican en la seccion 18.
+
+===============================================================================
+2. ESTADO REAL DEL PROYECTO
+===============================================================================
+
+- Aplicacion web funcional en Flask con interfaz HTML/CSS/JavaScript.
+- Ejecucion local comprobada en Windows mediante un archivo CMD.
+- Publicacion de prueba compatible con PythonAnywhere.
+- Base de trabajo SQLite separada del historial original.
+- Buscadores estabilizados para evitar que respuestas antiguas sustituyan los
+  resultados actuales.
+- Pruebas automatizadas para operaciones criticas y para el inventario de
+  ventanas del ejecutable original.
+- Inventario documental de 188 ventanas visibles encontradas en SADYV.
+
+Importante: tener inventariadas 188 ventanas no significa que existan 188
+pantallas web independientes terminadas. La equivalencia de cada ventana se
+controla en docs/MATRIZ-REPLICA-1-A-1.md. Algunos nombres del programa antiguo
+se agrupan en modulos web comunes cuando ejecutan la misma funcion.
+
+===============================================================================
+3. TECNOLOGIAS Y VERSIONES
+===============================================================================
+
+Servidor:
+
+- Python 3; la automatizacion de GitHub usa Python 3.13.
+- Flask 3.1.3 para servidor web, rutas y respuestas JSON.
+- SQLite para la base operativa y para la copia consultable del historial.
+- openpyxl 3.1.5 para generar e importar archivos Excel.
+
+Interfaz:
+
+- HTML5 generado desde plantillas Flask/Jinja.
+- CSS propio, sin biblioteca visual externa.
+- JavaScript nativo, sin React, Vue, Angular ni dependencias externas.
+- Fetch API para comunicacion entre interfaz y servidor.
+
+Migracion opcional:
+
+- firebirdsql 1.4.2 para leer una copia de la base Firebird antigua.
+- El controlador de Firebird solo se requiere para la migracion inicial; no es
+  necesario para el funcionamiento diario.
+
+Infraestructura:
+
+- Git y GitHub para control de versiones.
+- GitHub Actions para ejecutar pruebas en cada push o pull request.
+- PythonAnywhere como opcion gratuita de demostracion externa.
+- WSGI como punto de entrada para servidores web.
+
+===============================================================================
+4. ESTRUCTURA DE ARCHIVOS
+===============================================================================
+
+Proyecto/
+|-- Iniciar Publicaciones Espindola.cmd
+|   Iniciador de Windows. Entra a PublicacionesEspindola, usa el Python del
+|   entorno virtual si existe y ejecuta app.py.
+|
+|-- README.md
+|   Presentacion general e instrucciones breves.
+|
+|-- DOCUMENTACION-TECNICA-COMPLETA.txt
+|   Este documento de entrega tecnica.
+|
+|-- requirements-migration.txt
+|   Dependencias exclusivas para copiar Firebird a SQLite.
+|
+|-- PublicacionesEspindola/
+|   |-- app.py
+|   |   Nucleo del servidor: base de datos, reglas, API, reportes y respaldos.
+|   |-- wsgi.py
+|   |   Expone la aplicacion para PythonAnywhere u otro servidor WSGI.
+|   |-- requirements.txt
+|   |   Flask y openpyxl en sus versiones verificadas.
+|   |-- templates/index.html
+|   |   Escritorio principal y carga de recursos.
+|   |-- templates/ticket.html
+|   |   Formato imprimible de documentos en papel de 80 mm.
+|   |-- templates/route_print.html
+|   |   Formato imprimible de una ruta de reparto.
+|   |-- static/js/app.js
+|   |   Ventanas, menus, formularios, buscadores, llamadas API e impresion.
+|   |-- static/css/sadyv.css
+|   |   Estilos generales del escritorio y sus ventanas.
+|   |-- static/css/barcode.css
+|   |   Estilos de captura y uso de codigos de barras.
+|   |-- static/css/settings.css
+|   |   Estilos de configuracion, fotografia o logotipo.
+|   |-- data/sadyv.db
+|   |   Base operativa. Se crea automaticamente y NO se sube a GitHub.
+|   |-- data/legacy.db
+|       Copia SQLite del historial antiguo. Es opcional y NO se sube a GitHub.
+|
+|-- tools/
+|   |-- import_legacy.py
+|   |   Copia todas las tablas de una base Firebird a legacy.db.
+|   |-- sync_catalogs.py
+|   |   Sincroniza catalogos, inventario, paquetes y pedidos del historial a
+|   |   la base operativa.
+|   |-- inventariar_ventanas_originales.py
+|   |   Lee recursos del ejecutable antiguo y genera el inventario de ventanas.
+|   |-- extraer_estructura_ventanas.py
+|       Extrae la estructura recuperada de una ventana concreta.
+|
+|-- tests/
+|   |-- test_publicacion_web.py
+|   |   Pruebas de API, catalogos, busqueda, reportes, resurtido, pedidos,
+|   |   ventas y cancelacion parcial por producto.
+|   |-- test_inventario_original.py
+|       Verifica recursos y ventanas del ejecutable original cuando esta
+|       disponible localmente.
+|
+|-- docs/
+|   |-- ANALISIS-SISTEMA-ORIGINAL.md
+|   |   Reglas y estructura recuperadas del programa anterior.
+|   |-- INVENTARIO-VENTANAS-ORIGINALES.md
+|   |   Lista de las 188 ventanas visibles detectadas.
+|   |-- MATRIZ-REPLICA-1-A-1.md
+|   |   Matriz para comprobar equivalencia funcional ventana por ventana.
+|   |-- PRUEBAS-EXTERNAS-GRATIS.md
+|       Instalacion, actualizacion y seguridad de la demostracion externa.
+|
+|-- .github/workflows/pruebas.yml
+|   Ejecuta instalacion, pruebas y compilacion de Python en GitHub Actions.
+|
+|-- .gitignore
+|   Impide subir bases, copias Firebird, entornos virtuales y datos privados.
+
+===============================================================================
+5. ARQUITECTURA DE EJECUCION
+===============================================================================
+
+Flujo normal:
+
+1. El usuario abre el CMD o la direccion de PythonAnywhere.
+2. Flask inicializa la base y aplica cambios de estructura pendientes.
+3. index.html carga el escritorio, los estilos y app.js.
+4. app.js crea ventanas dentro del navegador sin recargar la pagina completa.
+5. Cada ventana consulta o modifica datos mediante rutas /api/.
+6. app.py valida la solicitud y ejecuta una transaccion SQLite.
+7. Flask responde JSON; JavaScript actualiza tablas, totales y mensajes.
+
+El servidor local escucha solamente en 127.0.0.1:5000. Esto significa que, de
+forma predeterminada, solo la computadora local puede abrirlo. PythonAnywhere
+publica la misma aplicacion mediante WSGI.
+
+Las escrituras usan transacciones. Si ocurre una excepcion, la conexion ejecuta
+rollback; si termina correctamente, ejecuta commit. SQLite tiene llaves foraneas
+activadas para la base operativa.
+
+===============================================================================
+6. MODELO DE DATOS Y DIFERENCIA ENTRE LAS DOS BASES
+===============================================================================
+
+6.1 sadyv.db: base operativa
+
+Contiene catalogos y movimientos creados por la aplicacion nueva. Se actualiza
+cuando se registran productos, compras, ventas, devoluciones, traspasos, cuentas
+o caja. Es diferente en cada computadora o servidor.
+
+6.2 legacy.db: historial del programa anterior
+
+Contiene una copia de solo lectura de las tablas Firebird originales. app.py no
+modifica este archivo. Se utiliza para consultar ventas, compras, devoluciones,
+cartera, caja, pedidos y existencias historicas.
+
+La aplicacion busca el historial con los nombres legacy.db o historial.db en:
+
+- PublicacionesEspindola/data/;
+- junto a app.py;
+- la raiz del repositorio;
+- un nivel superior de la raiz;
+- dentro de sadyv.db, si esa base contiene las tablas antiguas requeridas.
+
+Para considerarla una base historica valida deben existir al menos las tablas
+FACTVENT, CUENXCOBR y CAJAREGI.
+
+6.3 No existe sincronizacion automatica entre computadoras
+
+Git actualiza codigo, no datos. sadyv.db y legacy.db estan excluidas de Git.
+Los registros creados en una computadora no aparecen automaticamente en
+PythonAnywhere. Deben migrarse o respaldarse por un medio autorizado.
+
+===============================================================================
+7. DICCIONARIO DE TABLAS OPERATIVAS
+===============================================================================
+
+customers
+  Clientes: clave, nombre, RFC, contacto, credito, saldo, descuento, categoria,
+  prioridad, ruta, orden de reparto, condiciones de pago y responsables.
+
+suppliers
+  Proveedores: clave consecutiva, razon social, contacto, descuento, saldo,
+  condiciones y dias limite de devolucion.
+
+publications
+  Publicacion o revista general. Guarda clave, titulo, proveedor, codigo de
+  barras general, IVA, monitoreo y estado.
+
+editions
+  Edicion concreta de una publicacion. Guarda numero, nombre, codigo de barras,
+  precio, fechas, proveedor, descuento al cliente, existencia en bodega,
+  existencia en devoluciones y cantidad reservada.
+
+operations
+  Tabla de compatibilidad para movimientos sencillos anteriores a documents.
+
+documents
+  Encabezado de compra, venta, devolucion o traspaso: folio, fecha, tercero,
+  almacenes, importes, estado, notas y categoria de devolucion.
+
+document_items
+  Partidas de un documento: edicion, producto, cantidad, precio, descuento,
+  impuesto, importe y cantidad cancelada.
+
+accounts_receivable
+  Cargos y abonos de clientes. Puede relacionarse con una venta o cancelacion.
+
+accounts_payable
+  Cargos, saldos y referencias de proveedores.
+
+stock_ledger
+  Kardex tecnico. Registra cada entrada o salida por documento, edicion,
+  almacen, cantidad, concepto y fecha.
+
+stock_lots
+  Lotes recibidos por edicion y proveedor. Conserva cantidad recibida y
+  cantidad todavia disponible.
+
+stock_lot_usage
+  Relaciona una partida vendida con los lotes consumidos. Permite restaurar el
+  lote exacto cuando se cancela parte de una venta.
+
+priorities
+  Prioridades de clientes y porcentaje asociado.
+
+customer_groups
+  Categorias de clientes y su acumulado.
+
+routes
+  Rutas de reparto, repartidor asignado, notas y estado.
+
+employees
+  Empleados, puesto, area y estado.
+
+account_types
+  Catalogo de conceptos para cuentas por cobrar o pagar.
+
+movement_types
+  Tipos de movimiento de inventario o caja.
+
+packages
+  Cantidad de una publicacion que corresponde a un cliente en el reparto.
+
+orders
+  Encabezado de pedido generado o migrado: cliente, fecha, compra y estado.
+
+order_items
+  Publicaciones, ediciones y cantidades incluidas en un pedido.
+
+cash_register
+  Cobro, efectivo recibido, cambio, retiro, cliente, empleado, fecha y notas.
+
+cash_details
+  Detalles o conceptos ligados a un movimiento de caja.
+
+legacy_cancellations
+  Auditoria de documentos historicos cancelados desde la aplicacion nueva.
+  Evita cancelar dos veces el mismo documento.
+
+item_cancellations
+  Auditoria de cancelaciones parciales: producto, cantidad, importes, motivo y
+  fecha. No elimina la venta original.
+
+settings
+  Nombre de empresa, nombre del sistema, moneda, color e imagen configurada.
+
+folio_sequences
+  Consecutivos independientes por tipo de operacion.
+
+Indices principales:
+
+- codigo de barras de publicaciones;
+- codigo de barras de ediciones;
+- tipo y folio de documentos;
+- documento y partida de cancelaciones;
+- edicion y proveedor de lotes;
+- partida y lote de consumo de inventario.
+
+===============================================================================
+8. MODULOS Y FUNCIONES
+===============================================================================
+
+8.1 Configuracion
+
+- Cambia nombre de empresa y nombre mostrado por el sistema.
+- Configura moneda y color principal.
+- Permite subir PNG, JPG o WEBP de hasta 5 MB como fotografia o logotipo.
+- La imagen se guarda fuera de Git en data/company_image.
+
+8.2 Catalogos con CRUD
+
+CRUD significa crear, consultar, modificar y desactivar. El sistema evita borrar
+fisicamente registros con historial; normalmente cambia el estado a inactivo.
+
+Catalogos disponibles:
+
+- clientes;
+- proveedores;
+- publicaciones;
+- ediciones;
+- categorias de cliente;
+- prioridades;
+- rutas;
+- empleados;
+- cuentas;
+- tipos de movimiento;
+- paquetes.
+
+Los buscadores aceptan texto parcial. Segun el catalogo revisan clave, nombre,
+RFC, telefono, ciudad, categoria, ruta, titulo, codigo de barras o proveedor.
+Las respuestas atrasadas se descartan para impedir que una lista completa
+reemplace un resultado filtrado.
+
+8.3 Productos, ediciones y codigo de barras
+
+- Registra publicacion y primera edicion en una sola ventana.
+- Exige clave, nombre, numero de edicion y codigo de barras para altas nuevas.
+- Impide reutilizar un codigo de barras asignado a otra edicion.
+- Permite elegir una publicacion existente.
+- Permite resurtir una edicion existente sin duplicarla.
+- El resurtido suma existencia y crea un lote identificable.
+- Los lectores USB funcionan como teclado; al enviar Enter se busca el codigo.
+- El mismo producto escaneado dos veces aumenta la cantidad de la partida.
+- La busqueda devuelve existencia de bodega y devoluciones.
+
+8.4 Compras
+
+- Selecciona proveedor activo.
+- Agrega productos por escaneo, buscador o clave/edicion.
+- Calcula subtotal, descuento, IVA y total por partida.
+- Genera folio COM-000001, COM-000002, etc.
+- Aumenta existencia en BODEGA.
+- Registra movimientos en stock_ledger.
+- Crea lotes por proveedor en stock_lots.
+- Aumenta el saldo del proveedor.
+- Crea cuenta por pagar relacionada con la compra.
+- Permite consultar e imprimir compras actuales e historicas.
+
+8.5 Ventas
+
+- Selecciona cliente activo.
+- Admite venta de contado o credito.
+- Valida existencia suficiente antes de guardar.
+- Genera folio VEN-000001, VEN-000002, etc.
+- Descuenta existencia de BODEGA.
+- Consume lotes en orden de recepcion, equivalente a FIFO.
+- Calcula subtotal, descuento, IVA y total.
+- En venta a credito aumenta el saldo del cliente y crea cuenta por cobrar.
+- Genera ticket imprimible.
+- Permite buscar por fecha, folio, clave o nombre del cliente.
+
+8.6 Cancelacion de productos de una venta
+
+- Busca ventas actuales por fecha, cliente o folio.
+- Muestra cada partida, cantidad vendida, cancelada y disponible.
+- Permite cancelar solo ciertos productos o una cantidad parcial.
+- Exige un motivo.
+- Resta importes proporcionales del documento.
+- Devuelve existencia a BODEGA.
+- Restaura los lotes consumidos por la venta.
+- Ajusta saldo y cuenta por cobrar si la venta fue a credito.
+- Marca el documento PARCIAL si quedan productos y CANCELADA si no queda ninguno.
+- Conserva auditoria completa en item_cancellations.
+
+8.7 Devoluciones de clientes
+
+- Registra devolucion normal o extemporanea.
+- Recibe productos en el almacen DEVOLUCIONES.
+- Guarda categoria y notas para errores o aclaraciones.
+- Genera folios DCL o DEX.
+- Reporta por cliente, producto, folio, nota, categoria y fechas.
+
+8.8 Devoluciones a proveedor
+
+- Selecciona proveedor y almacen de origen.
+- Puede devolver desde BODEGA o DEVOLUCIONES.
+- Valida existencia suficiente en el almacen elegido.
+- Descuenta la existencia correspondiente.
+- Guarda categoria: no vendida, devolucion de cliente, dañada, error de
+  inventario u otra.
+- Incluye un pre-reporte por proveedor para conteo fisico.
+- Genera folio DPR.
+
+8.9 Traspasos
+
+- Mueve ejemplares entre BODEGA y DEVOLUCIONES.
+- Impide que origen y destino sean iguales.
+- Valida existencia antes de retirar.
+- Registra salida y entrada separadas en el kardex.
+- Genera folio TRA.
+
+8.10 Paquetes, pedidos y distribucion
+
+- Un paquete relaciona cliente, publicacion, cantidad y fecha de reparto.
+- Se filtra por cliente, publicacion, proveedor y asignacion con/sin cantidad.
+- Los pedidos muestran estado, compra relacionada y detalle de publicaciones.
+- Estados recuperados: 1 pendiente, 2 cancelado, 4 preparado para reparto y 6
+  facturado o entregado.
+- Una compra puede generar pedidos segun los paquetes activos y la prioridad de
+  clientes; la cantidad se reserva en la edicion.
+- El reporte de distribucion agrupa cliente, ruta, revista y cantidad.
+
+8.11 Rutas de reparto
+
+- Guarda nombre, repartidor, notas y estado.
+- Permite marcar las tiendas comprendidas.
+- El buscador local filtra clave, nombre, ciudad o clasificacion.
+- Imprime una hoja de ruta con datos de tiendas, orden y espacio operativo.
+
+8.12 Cuentas por cobrar
+
+- Registra cargos o abonos del cliente.
+- Las ventas a credito crean cargos automaticos.
+- Los cobros en caja crean abonos automaticos.
+- Las cancelaciones parciales crean el ajuste correspondiente.
+- El estado de cuenta filtra por fecha, movimiento, cliente, documento,
+  referencia o concepto.
+
+8.13 Cuentas por pagar
+
+- Las compras crean movimientos automaticos del proveedor.
+- Permite registrar movimientos manuales.
+- El reporte muestra movimiento, fecha, proveedor, concepto, documento,
+  importe y saldo.
+
+8.14 Caja y flujo de efectivo
+
+- Registra cliente, importe cobrado, efectivo recibido, cambio y retiro.
+- El cambio se calcula como maximo de efectivo menos cobrado y cero.
+- Un cobro reduce el saldo del cliente y crea un abono en cuentas por cobrar.
+- El reporte filtra movimiento, cliente, clave, observaciones y fechas.
+
+8.15 Cancelaciones historicas
+
+Permite cancelar documentos leidos desde legacy.db sin modificar ese archivo.
+La aplicacion genera movimientos compensatorios en sadyv.db y conserva una
+marca de auditoria. Tipos soportados:
+
+- compra historica;
+- venta historica;
+- devolucion historica de cliente;
+- devolucion historica a proveedor.
+
+La compra historica no puede cancelarse si tiene pedidos activos. Todas las
+cancelaciones validan existencia antes de aplicar el movimiento inverso.
+
+8.16 Reportes e impresion
+
+Reportes disponibles:
+
+- inventario;
+- compras;
+- ventas;
+- devoluciones de clientes;
+- devoluciones a proveedores;
+- cuentas por cobrar;
+- cuentas por pagar;
+- flujo de caja;
+- pedidos;
+- distribucion;
+- traspasos.
+
+Los reportes combinan datos actuales de sadyv.db con historial de legacy.db
+cuando esta disponible. Si no hay movimientos o no esta integrado el historial,
+la pantalla informa el motivo en vez de quedar aparentemente rota.
+
+Los reportes abren una pagina limpia de impresion. Los documentos operativos
+usan ticket.html y las rutas route_print.html; no son capturas de pantalla.
+
+8.17 Respaldo
+
+Crear respaldo completo genera un ZIP con archivos Excel separados. Incluye,
+segun los datos disponibles:
+
+- clientes;
+- proveedores;
+- publicaciones;
+- ediciones;
+- lotes de inventario;
+- paquetes;
+- pedidos;
+- operaciones y partidas actuales;
+- cancelaciones de productos;
+- rutas;
+- compras, ventas y devoluciones historicas;
+- cuentas por cobrar y pagar;
+- caja y traspasos.
+
+El respaldo solo lee la informacion. No borra ni modifica registros.
+
+8.18 Migracion por Excel
+
+- Descarga Formato-para-migrar-informacion.xlsx.
+- Contiene instrucciones y hojas de Clientes, Proveedores, Publicaciones,
+  Ediciones y Paquetes.
+- Al importar, una clave existente actualiza el registro.
+- Una clave nueva agrega el registro.
+- Valida hojas obligatorias y relaciones entre claves.
+- No importa ventas ni movimientos contables desde Excel.
+
+===============================================================================
+9. FOLIOS Y ESTADOS
+===============================================================================
+
+Prefijos:
+
+- COM: compra;
+- VEN: venta;
+- DCL: devolucion de cliente;
+- DEX: devolucion extemporanea;
+- DPR: devolucion a proveedor;
+- TRA: traspaso;
+- MOV: reserva generica si se incorpora otro tipo.
+
+Cada tipo tiene su propio consecutivo en folio_sequences. El formato es prefijo
+mas seis digitos, por ejemplo VEN-000023.
+
+Estado de documento actual:
+
+- 1: activo;
+- 2: cancelado;
+- se presenta como PARCIAL si tiene cancelaciones de partidas pero todavia
+  conserva cantidad vendida.
+
+===============================================================================
+10. API WEB
+===============================================================================
+
+GET /
+  Entrega el escritorio principal.
+
+GET /api/estado
+  Comprueba servicio, base operativa e historial detectado.
+
+GET/POST /api/settings
+  Lee o guarda configuracion general.
+
+GET/POST /api/company-image
+  Obtiene o cambia fotografia/logotipo.
+
+GET /api/dashboard
+  Metricas principales del escritorio.
+
+GET /api/respaldo/completo
+  Descarga el ZIP de respaldo.
+
+GET /api/respaldo/formato
+  Descarga el layout de migracion.
+
+POST /api/respaldo/importar
+  Importa el archivo Excel lleno.
+
+GET /api/<entidad>
+  Lista y filtra catalogos.
+
+POST /api/<entidad>
+  Crea un registro.
+
+GET /api/<entidad>/<clave>
+  Obtiene un registro.
+
+PUT /api/<entidad>/<clave>
+  Actualiza un registro.
+
+DELETE /api/<entidad>/<clave>
+  Desactiva un registro conservando historial.
+
+GET /api/options/<entidad>
+  Devuelve opciones ligeras para listas desplegables.
+
+GET/PUT /api/routes/<ruta>/customers
+  Consulta o guarda tiendas de una ruta.
+
+POST /api/editions
+  Alta directa de edicion.
+
+POST /api/packages
+  Alta directa de paquete.
+
+POST /api/account-entry
+  Movimiento manual de cuentas por cobrar/pagar.
+
+POST /api/cash
+  Movimiento de caja y abono del cliente.
+
+POST /api/cancellations
+  Cancelacion compensatoria de documento historico.
+
+GET /api/sales/<folio>/items
+  Partidas disponibles para cancelacion parcial.
+
+POST /api/sales/<folio>/cancel-items
+  Cancela productos/cantidades de una venta actual.
+
+GET /api/edition-lookup
+  Busca una edicion por publicacion y numero/clave.
+
+GET /api/pre-return
+  Pre-reporte de existencias filtrado por proveedor.
+
+GET /api/orders/<folio>/detail
+  Encabezado y productos de un pedido.
+
+GET /api/sales-for-cancellation
+  Lista ventas actuales elegibles para cancelar partidas.
+
+GET /api/barcode-lookup
+  Localiza edicion activa por codigo de barras.
+
+GET /api/party-lookup
+  Localiza cliente o proveedor activo por clave.
+
+GET /api/next-folio
+  Previsualiza el siguiente folio sin consumirlo.
+
+POST /api/products
+  Registra producto/edicion o resurte una edicion existente.
+
+POST /api/documents
+  Guarda compra, venta, devolucion o traspaso.
+
+GET /api/returns-report
+  Reporte detallado y filtrable de devoluciones.
+
+GET /print/documents/<id>
+  Ticket imprimible de un documento actual.
+
+GET /print/routes/<id>
+  Ruta imprimible.
+
+POST /api/documents/<id>/generate-orders
+  Genera pedidos a partir de una compra y paquetes activos.
+
+GET /api/reports/<reporte>
+  Motor comun de reportes. Valores: inventory, purchases, sales,
+  customer-returns, supplier-returns, receivables, payables, cash, orders,
+  distribution y transfers.
+
+===============================================================================
+11. BUSCADORES
+===============================================================================
+
+Los buscadores usan parametros q o code enviados por URL. En el navegador:
+
+- reaccionan al escribir con una espera breve para no saturar el servidor;
+- tambien responden al boton Buscar y a Enter;
+- descartan respuestas anteriores mediante un numero secuencial de solicitud;
+- solicitan cache no-store en las consultas sensibles;
+- muestran el texto aplicado y la cantidad encontrada.
+
+Si una consulta devuelve cero, puede significar:
+
+- no existen movimientos del tipo solicitado;
+- las fechas excluyen los registros;
+- legacy.db no esta integrada en ese servidor;
+- el texto no aparece en ninguna columna buscable.
+
+No debe confundirse una lista de clientes con una lista de ventas: encontrar un
+cliente no implica que existan ventas de ese cliente en la base operativa usada
+por ese servidor.
+
+===============================================================================
+12. MIGRACION DEL SISTEMA SADYV
+===============================================================================
+
+Proceso tecnico:
+
+1. Trabajar siempre con una copia de CARLOSE.FDB, nunca con la unica base real.
+2. Instalar requirements-migration.txt.
+3. Ejecutar import_legacy.py indicando origen y salida.
+4. El script lee metadatos de Firebird y crea cada tabla en SQLite.
+5. Copia filas en bloques de 1,000 y registra conteos en migration_manifest.
+6. Ejecuta PRAGMA integrity_check antes de reemplazar la salida.
+7. El resultado esperado es PublicacionesEspindola/data/legacy.db.
+8. Ejecutar sync_catalogs.py para llevar catalogos e inventario a sadyv.db.
+
+Ejemplo orientativo:
+
+python tools/import_legacy.py "C:\copia\CARLOSE.FDB" \
+  "PublicacionesEspindola\data\legacy.db" --replace
+
+python tools/sync_catalogs.py \
+  "PublicacionesEspindola\data\sadyv.db" \
+  "PublicacionesEspindola\data\legacy.db"
+
+sync_catalogs.py crea primero una copia sadyv.before-full-sync.db. Si encuentra
+documentos nuevos no reemplaza catalogos salvo que se use --force.
+
+El historial validado localmente contiene aproximadamente:
+
+- 51,456 ediciones;
+- 60,573 ventas;
+- 18,283 devoluciones de clientes;
+- 5,143 devoluciones a proveedor;
+- 64,067 movimientos de caja;
+- 69,547 movimientos de cartera.
+
+===============================================================================
+13. INSTALACION EN WINDOWS 10/11
+===============================================================================
+
+Requisitos:
+
+- Python 3 instalado y agregado a PATH;
+- acceso al repositorio o una copia completa del proyecto.
+
+Primera instalacion, desde Proyecto:
+
+cd PublicacionesEspindola
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+Uso diario:
+
+1. Volver a la carpeta Proyecto.
+2. Abrir "Iniciar Publicaciones Espindola.cmd".
+3. Mantener la consola abierta.
+4. Usar http://127.0.0.1:5000.
+5. Cerrar la consola para detener el servidor.
+
+No se requiere Internet despues de instalar dependencias. Los recursos visuales
+no se descargan de servicios externos.
+
+===============================================================================
+14. INSTALACION Y ACTUALIZACION EN PYTHONANYWHERE
+===============================================================================
+
+Clonado utilizado en la demostracion actual:
+
+git clone https://github.com/hhggbb17-dotcom/dwadwa.git
+mkvirtualenv --python=/usr/bin/python3.13 publicaciones-espindola
+cd ~/dwadwa/PublicacionesEspindola
+pip install -r requirements.txt
+
+Ruta del entorno virtual:
+
+/home/Xplotio/.virtualenvs/publicaciones-espindola
+
+Ruta de aplicacion esperada por WSGI:
+
+/home/Xplotio/dwadwa/PublicacionesEspindola
+
+Actualizar codigo:
+
+workon publicaciones-espindola
+cd ~/dwadwa
+git pull origin main
+
+Despues se debe abrir Web en PythonAnywhere y pulsar Reload. Si cambiaron las
+dependencias, ejecutar ademas:
+
+pip install -r PublicacionesEspindola/requirements.txt
+
+Para evitar JavaScript anterior en cache, cerrar la pestaña y usar Ctrl+F5.
+
+Comprobacion:
+
+https://xplotio.pythonanywhere.com/api/estado
+
+historial_original=true significa que se encontro una base historica valida.
+false significa que solo se mostraran datos actuales de sadyv.db.
+
+===============================================================================
+15. PRUEBAS Y CONTROL DE CALIDAD
+===============================================================================
+
+Desde Proyecto en Windows:
+
+.\PublicacionesEspindola\.venv\Scripts\python.exe -m unittest discover -s tests -v
+node --check PublicacionesEspindola/static/js/app.js
+
+Resultado actualmente esperado:
+
+- 9 pruebas ejecutadas correctamente en el entorno local que contiene los
+  recursos originales;
+- pruebas del ejecutable original pueden aparecer como omitidas en un servidor
+  que no tiene ese ejecutable;
+- app.js debe terminar sin salida de error.
+
+Las pruebas web usan un directorio temporal y una base nueva. No modifican la
+base normal del usuario.
+
+GitHub Actions ejecuta:
+
+- instalacion de requirements.txt;
+- unittest discover;
+- compileall de PublicacionesEspindola, tools y tests.
+
+Pruebas manuales recomendadas:
+
+1. Alta, edicion, busqueda y desactivacion de cada catalogo.
+2. Producto nuevo y resurtido de edicion existente.
+3. Lectura de codigo de barras.
+4. Compra con dos productos y verificacion de inventario/cuenta por pagar.
+5. Venta de contado y credito.
+6. Cancelacion parcial de un producto y cancelacion final.
+7. Devolucion de cliente y devolucion a proveedor.
+8. Traspaso entre ambos almacenes.
+9. Paquete, pedido, ruta e impresion.
+10. Cobro, estado de cuenta y flujo de efectivo.
+11. Todos los reportes con y sin filtros.
+12. Respaldo ZIP e importacion de un formato de prueba.
+13. Revision de cada fila de MATRIZ-REPLICA-1-A-1.md.
+
+===============================================================================
+16. GIT Y GITHUB
+===============================================================================
+
+Remoto configurado:
+
+origin  https://github.com/hhggbb17-dotcom/dwadwa.git
+
+Rama principal:
+
+main
+
+Flujo de actualizacion:
+
+git status
+git add <archivos revisados>
+git commit -m "descripcion del cambio"
+git push origin main
+
+En otra computadora:
+
+git clone https://github.com/hhggbb17-dotcom/dwadwa.git
+
+En una copia ya existente:
+
+git pull origin main
+
+GitHub no ejecuta Flask mediante GitHub Pages. GitHub conserva el codigo;
+PythonAnywhere o la computadora local ejecutan la aplicacion.
+
+===============================================================================
+17. RESPALDOS Y RECUPERACION
+===============================================================================
+
+El ZIP de Excel es un respaldo legible e intercambiable, pero no reemplaza una
+copia exacta de SQLite cuando se necesita restaurar absolutamente todo.
+
+Para una recuperacion completa se deben proteger por separado:
+
+- data/sadyv.db;
+- data/legacy.db, si se utiliza;
+- data/company_image;
+- los ZIP de respaldo descargados.
+
+Antes de reemplazar una base:
+
+1. detener o recargar la aplicacion para evitar escrituras concurrentes;
+2. conservar una copia fechada del archivo anterior;
+3. colocar el archivo en la ruta correcta;
+4. recargar el servidor;
+5. comprobar /api/estado y varios conteos.
+
+No editar un archivo SQLite con Excel ni copiarlo mientras existe una operacion
+de escritura activa.
+
+===============================================================================
+18. SEGURIDAD Y PRIVACIDAD
+===============================================================================
+
+La aplicacion no tiene inicio de sesion, permisos por usuario ni separacion por
+empresa. Cualquier persona que conozca una direccion publica puede intentar
+consultar o modificar la informacion.
+
+Por ese motivo:
+
+- no publicar bases reales en GitHub;
+- no colocar legacy.db real en una demostracion publica;
+- no compartir credenciales, licencias, FDB, FBK o respaldos reales;
+- usar datos ficticios para evaluadores externos;
+- mantener privado el repositorio si contiene documentacion sensible;
+- agregar autenticacion, autorizacion, HTTPS gestionado, registros de acceso y
+  aislamiento de empresas antes de un uso productivo por Internet.
+
+.gitignore excluye:
+
+- archivos .db, .db-wal, .db-shm, temporales y copias;
+- bases Firebird .fdb, .fbk y .gbk;
+- store.json y la carpeta legado-local;
+- imagen real de empresa;
+- entornos virtuales, caches y archivos de compilacion.
+
+===============================================================================
+19. LIMITACIONES CONOCIDAS
+===============================================================================
+
+- Sin autenticacion ni perfiles de usuario.
+- Sin sincronizacion automatica de bases entre escritorio y PythonAnywhere.
+- SQLite es adecuado para operacion local o concurrencia moderada; no sustituye
+  un servidor de base de datos para muchas empresas y usuarios simultaneos.
+- La demostracion publica puede tener catalogos pero no historial; en ese caso
+  ventas, caja y cuentas historicas apareceran sin movimientos.
+- La importacion de Excel cubre catalogos, ediciones, existencias y paquetes,
+  no todas las transacciones contables.
+- Las cancelaciones historicas son compensaciones en la base nueva; legacy.db
+  permanece inmutable.
+- El inventario de 188 ventanas es una referencia de aceptacion. Debe revisarse
+  la matriz antes de afirmar equivalencia total de todas las ventanas.
+- La documentacion recuperada del programa antiguo no garantiza reglas que
+  nunca se observaron en base, recursos o capturas.
+
+===============================================================================
+20. DIAGNOSTICO RAPIDO
+===============================================================================
+
+La aplicacion no abre en Windows:
+
+- ejecutar python --version;
+- instalar requirements.txt dentro de .venv;
+- revisar el mensaje de la consola del CMD;
+- comprobar que el puerto 5000 no este ocupado.
+
+PythonAnywhere muestra codigo anterior:
+
+- git pull origin main;
+- Web > Reload;
+- Ctrl+F5;
+- comprobar el ultimo commit con git log -1 --oneline.
+
+Los catalogos aparecen pero ventas/caja/cuentas estan vacios:
+
+- abrir /api/estado;
+- si historial_original=false, legacy.db no esta integrada;
+- comprobar que existan movimientos actuales en sadyv.db;
+- recordar que Git no descarga bases excluidas.
+
+El buscador devuelve cero:
+
+- borrar el texto y consultar de nuevo;
+- ampliar fechas;
+- comprobar que el contador muestre el texto buscado;
+- distinguir entre buscar una persona y buscar movimientos de esa persona;
+- revisar /api/estado si el modulo depende del historial.
+
+La base de escritorio y la web son diferentes:
+
+- es el comportamiento esperado: cada entorno tiene su propio sadyv.db;
+- trasladar datos mediante un procedimiento autorizado, no mediante git add .;
+- hacer respaldo antes de reemplazar cualquier base.
+
+===============================================================================
+21. ENTREGA A OTRO DESARROLLADOR O EVALUADOR
+===============================================================================
+
+Para que otra persona entienda y pruebe el proyecto se le deben entregar:
+
+1. enlace del repositorio;
+2. este archivo DOCUMENTACION-TECNICA-COMPLETA.txt;
+3. README.md;
+4. docs/PRUEBAS-EXTERNAS-GRATIS.md;
+5. una base ficticia o instrucciones para crear datos de prueba;
+6. la lista concreta de modulos que debe validar;
+7. una forma de reportar pasos, resultado esperado, resultado obtenido y foto.
+
+Antes de considerar una version aceptada:
+
+- Git debe estar limpio y sincronizado;
+- las pruebas automatizadas deben terminar en OK;
+- GitHub Actions debe estar en verde;
+- la base real debe tener respaldo;
+- los flujos criticos deben probarse manualmente;
+- la matriz de 188 ventanas debe reflejar el estado real, sin marcar como
+  terminada una equivalencia que no haya sido comprobada.
+
+===============================================================================
+FIN DE LA DOCUMENTACION TECNICA
+===============================================================================
